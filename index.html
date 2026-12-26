@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>セーブデータ バックアップ</title>
+<style>
+  body { font-family: sans-serif; margin: 0; padding: 16px; background: #f6f3ec; color: #333; }
+  h1 { font-size: 20px; }
+  .card { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 16px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+  button { display: block; width: 100%; padding: 14px; font-size: 16px; border: 0; border-radius: 10px; background: #4a7c59; color: #fff; }
+  button.secondary { background: #8a7f6a; }
+  ul { margin: 8px 0 0; padding-left: 20px; font-size: 13px; color: #555; word-break: break-all; }
+  .note { font-size: 13px; color: #666; line-height: 1.6; }
+  #status { font-size: 14px; margin-top: 10px; }
+</style>
+</head>
+<body>
+<h1>💾 セーブデータ バックアップ</h1>
+<p class="note">このページと同じ場所（thomasshinzan.github.io）で公開している全ゲームのセーブデータを、まとめて1ファイルに書き出します。機種変更やブラウザのデータ消去の前にどうぞ。</p>
+
+<div class="card">
+  <div id="summary">読み込み中…</div>
+  <ul id="keyList"></ul>
+</div>
+
+<div class="card">
+  <button id="exportBtn">バックアップを書き出す</button>
+  <p class="note">JSONファイルがダウンロードされます。Googleドライブなどに保管してください。</p>
+</div>
+
+<div class="card">
+  <button id="importBtn" class="secondary">バックアップから復元する</button>
+  <input type="file" id="fileInput" accept=".json,application/json" hidden>
+  <p class="note">書き出したJSONを選ぶと、全ゲームのセーブをその時点に戻します。今のセーブは上書きされます。</p>
+  <div id="status"></div>
+</div>
+
+<script>
+function collect() {
+  const data = {};
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    data[k] = localStorage.getItem(k);
+  }
+  return data;
+}
+function render() {
+  const data = collect();
+  const keys = Object.keys(data).sort();
+  const bytes = keys.reduce((n, k) => n + k.length + (data[k] || '').length, 0);
+  document.getElementById('summary').textContent =
+    keys.length === 0
+      ? 'このブラウザにセーブデータが見つかりません。ゲームを開いたブラウザでこのページを開いてください。'
+      : 'セーブ項目 ' + keys.length + ' 件（約 ' + Math.max(1, Math.round(bytes / 1024)) + ' KB）';
+  document.getElementById('keyList').innerHTML =
+    keys.map(k => '<li>' + k.replace(/</g, '&lt;') + '</li>').join('');
+}
+document.getElementById('exportBtn').addEventListener('click', () => {
+  const payload = { exportedAt: new Date().toISOString(), origin: location.origin, data: collect() };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  const d = new Date();
+  const stamp = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'game-saves-' + stamp + '.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+const fileInput = document.getElementById('fileInput');
+document.getElementById('importBtn').addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', async () => {
+  const file = fileInput.files[0];
+  if (!file) return;
+  const status = document.getElementById('status');
+  try {
+    const payload = JSON.parse(await file.text());
+    const data = payload.data;
+    if (!data || typeof data !== 'object') throw new Error('形式が違います');
+    const keys = Object.keys(data);
+    if (!confirm(keys.length + ' 件のセーブ項目を復元します。今のセーブは上書きされます。よろしいですか？')) return;
+    for (const k of keys) localStorage.setItem(k, data[k]);
+    status.textContent = '復元しました（' + keys.length + ' 件）。各ゲームを開き直してください。';
+    render();
+  } catch (e) {
+    status.textContent = '復元できませんでした: ' + e.message;
+  }
+  fileInput.value = '';
+});
+render();
+</script>
+</body>
+</html>
