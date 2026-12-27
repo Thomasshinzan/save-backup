@@ -54,7 +54,7 @@ function render() {
       ? 'このブラウザにセーブデータが見つかりません。ゲームを開いたブラウザでこのページを開いてください。'
       : 'セーブ項目 ' + keys.length + ' 件（約 ' + Math.max(1, Math.round(bytes / 1024)) + ' KB）';
   document.getElementById('keyList').innerHTML =
-    keys.map(k => '<li>' + k.replace(/</g, '&lt;') + '</li>').join('');
+    keys.map(k => '<li>' + k.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</li>').join('');
 }
 document.getElementById('exportBtn').addEventListener('click', () => {
   const payload = { exportedAt: new Date().toISOString(), origin: location.origin, data: collect() };
@@ -64,8 +64,11 @@ document.getElementById('exportBtn').addEventListener('click', () => {
   const stamp = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
   a.href = URL.createObjectURL(blob);
   a.download = 'game-saves-' + stamp + '.json';
+  document.body.appendChild(a);
   a.click();
-  URL.revokeObjectURL(a.href);
+  a.remove();
+  // ダウンロードが始まる前に破棄すると保存に失敗することがあるので、少し待ってから破棄する
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 });
 const fileInput = document.getElementById('fileInput');
 document.getElementById('importBtn').addEventListener('click', () => fileInput.click());
@@ -76,16 +79,29 @@ fileInput.addEventListener('change', async () => {
   try {
     const payload = JSON.parse(await file.text());
     const data = payload.data;
-    if (!data || typeof data !== 'object') throw new Error('形式が違います');
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('形式が違います');
     const keys = Object.keys(data);
-    if (!confirm(keys.length + ' 件のセーブ項目を復元します。今のセーブは上書きされます。よろしいですか？')) return;
+    if (keys.some(k => typeof data[k] !== 'string')) throw new Error('形式が違います');
+    const currentKeys = Object.keys(collect());
+    const extraKeys = currentKeys.filter(k => !(k in data));
+    let msg = keys.length + ' 件のセーブ項目を復元します。今のセーブは上書きされます。';
+    if (extraKeys.length > 0) {
+      msg += '\nバックアップに無い今の項目 ' + extraKeys.length + ' 件（バックアップ後に増えたもの）は削除され、バックアップ時点の状態に戻ります。';
+    }
+    if (payload.origin && payload.origin !== location.origin) {
+      msg += '\n注意：このバックアップは別の場所（' + payload.origin + '）で書き出されたものです。';
+    }
+    if (!confirm(msg + '\nよろしいですか？')) return;
+    for (const k of extraKeys) localStorage.removeItem(k);
     for (const k of keys) localStorage.setItem(k, data[k]);
     status.textContent = '復元しました（' + keys.length + ' 件）。各ゲームを開き直してください。';
     render();
   } catch (e) {
     status.textContent = '復元できませんでした: ' + e.message;
+  } finally {
+    // キャンセルした場合も含め、同じファイルを選び直せるようにする
+    fileInput.value = '';
   }
-  fileInput.value = '';
 });
 render();
 </script>
